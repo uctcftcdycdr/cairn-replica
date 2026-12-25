@@ -1,55 +1,254 @@
-# Cairn Replica
+<div align="center">
 
-An independent, minimal implementation of Cairn's blackboard problem-solving
-model. Projects hold an origin and goal alongside shared Facts, Intents, and
-human Hints. The state is persisted in SQLite and exposed through a small JSON
-HTTP API.
+<img src="./README/banner.png" alt="Cairn Banner"/>
 
-This is a clean-room prototype based on Cairn's public architectural description;
-it does not include Cairn's worker runtimes, LLM integrations, dispatcher, or
-penetration-testing tools. Use it only for problems and systems you are
-authorized to assess.
+# Cairn
+### More Than Just AI Penetration Testing — Towards General State-Space Search
 
-## Run
+<p>
+  <a href="https://zc.tencent.com/hackathon" target="_blank" rel="noopener noreferrer">
+    <img src="./README/tencent.png" alt="Tencent" height="55" />
+  </a>
+  <a href="https://zc.tencent.com/hackathon" target="_blank" rel="noopener noreferrer">
+    <img src="./README/tch.png" alt="TCH" height="55" />
+  </a>
+  <a href="https://wiki.chainreactors.red" target="_blank" rel="noopener noreferrer">
+    <img src="./README/c.png" alt="ChainReactors" height="45" />
+  </a>
+</p>
 
-Requires Python 3.11+ and no third-party packages.
+Cairn is a general-purpose problem-solving engine. <br/>It defines no roles, no workflows. Given an origin and a goal, it searches for a path through an unknown state space. <br/>AI Penetration Testing is one such problem — and a proven one.
 
-```sh
-python -m cairn --db ./cairn.db
+<p>
+  <a href="https://discord.gg/nDSy4NZVP" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" />
+  </a>
+  <a href="https://x.com/le1xia0" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/X-000000?style=flat-square&logo=x&logoColor=white" alt="X" />
+  </a>
+</p>
+
+</div>
+
+This repository now uses Cairn by Oritera itself, rather than an independent
+dashboard mock. The upstream project and its AGPL-3.0 license notices are
+preserved; see <https://github.com/oritera/Cairn>.
+
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1a8R5BhEVi/" target="_blank" rel="noopener noreferrer">
+    <img src="./README/cairn.png" alt="Cairn runtime screenshot" width="900" />
+  </a>
+</p>
+
+## What is Cairn?
+
+Penetration testing is fundamentally a **directed search through a near-infinite state space**:
+
+- **Origin**: known (target IP, target system)
+- **Goal**: defined (get a shell, capture the flag)
+- **Path**: unknown
+
+This structure is not unique to penetration testing. Vulnerability research, mathematical proof, CTF challenges — any problem with a clear starting point, a clear success condition, and an unknown path in between shares the same shape.
+
+Cairn is built for this class of problems. Penetration testing is the first domain it has been validated on.
+
+The engine is built on a **Blackboard Architecture** with an explicit fact-intent graph. Three primitives are all it needs:
+
+| Concept | Meaning |
+|---------|---------|
+| **Fact** | A confirmed, objective finding written to the board |
+| **Intent** | A declared direction of exploration, not yet executed |
+| **Hint** | Human judgment injected at any time; absorbed by agents on the next read |
+
+The graph grows from `origin` toward `goal`. Every new Fact is a stepping stone; every Intent is a step into the unknown.
+
+Agent Workers run an OODA loop — Observe the full graph, Orient to the current state, Decide on next intents, Act to explore — and write their findings back as new Facts. Workers have no fixed roles. Tasks are generated at runtime from the graph's current state, not from predefined job descriptions.
+
+Agents coordinate exclusively through the shared board (Stigmergy). No direct communication. No information silos.
+
+## Cairn in Action
+
+https://github.com/user-attachments/assets/e557b1ac-dda4-41cb-87dd-9d56dbf05133
+
+
+## How It Works
+
+Three task types, all executed by the same Worker:
+
+| Task | What it does | Output |
+|------|-------------|--------|
+| **Bootstrap** | At project start, attempts to solve the problem directly | Fact + possible Complete |
+| **Reason** | Reads the full graph: is the goal met? What should be explored next? | Complete / new Intents / no-op |
+| **Explore** | Claims one Intent, executes the exploration, reports findings | One Fact |
+
+System architecture:
+
+```
+          ┌──────────────────────────────────┐
+          │           Cairn Server           │
+          │    Facts + Intents + Hints       │
+          └─────────────────┬────────────────┘
+                            │
+                     Read / Write API
+                            │
+          ┌─────────────────┴────────────────┐
+          │             Dispatcher           │
+          │   Schedules tasks, manages       │
+          │   containers, writes protocol    │
+          └──────────┬───────────────┬───────┘
+                     │               │
+     ┌───────────────┴──┐     ┌──────┴──────────────┐
+     │  Worker Container│     │  Worker Container   │
+     │   (Project A)    │     │   (Project B)       │
+     │  ┌────┐  ┌────┐  │     │  ┌────┐  ┌────┐     │
+     │  │ W. │  │ W. │  │     │  │ W. │  │ W. │     │
+     │  └────┘  └────┘  │     │  └────┘  └────┘     │
+     └──────────────────┘     └─────────────────────┘
 ```
 
-The server listens on `127.0.0.1:8000` by default. Set `--host 0.0.0.0` only
-behind appropriate network controls; this prototype does not provide
-authentication.
+**Cairn Server** maintains graph consistency only.
 
-Open `http://127.0.0.1:8000/` for the responsive web workspace. Create projects,
-add Facts, Intents, and Hints, filter the board, and mark a project complete.
+**Cairn Dispatcher** reads the graph, schedules tasks, spins up and tears down worker containers, and is the sole writer to the protocol. Each project gets its own Worker Container; multiple Agent Workers run concurrently inside it. Agent Workers only receive a prompt and return structured output.
 
-## API
+Workers can also run directly on the dispatcher host instead of in per-project containers — **local mode**, no Docker required. See [Local mode](#local-mode-no-docker) below.
 
-- `GET /health` — service status
-- `GET /` — web workspace
-- `GET /projects` — list projects and entry counts
-- `POST /projects` — create a project with `title`, `origin`, and `goal`
-- `GET /projects/{id}/board` — read its complete board
-- `POST /projects/{id}/facts` — add a confirmed finding (`content`, optional `source`)
-- `POST /projects/{id}/intents` — add an exploration direction
-- `POST /projects/{id}/hints` — add a human hint
-- `POST /projects/{id}/complete` — mark the goal complete
+Supported worker backends: **Claude Code**, **Codex**, and **Pi**.
 
-Example:
+## Results
 
-```sh
-curl -X POST http://127.0.0.1:8000/projects \
-  -H 'content-type: application/json' \
-  -d '{"title":"Demo","origin":"Known starting state","goal":"Reach target state"}'
+**Tencent Cloud Hackathon · AI Penetration Testing Challenge · 2nd Edition**
+
+610 teams · 1,345 participants · top universities and security firms across China
+
+| Metric | Value |
+|--------|-------|
+| Problems solved | **54 / 54 — only team to AK** |
+| Final ranking | 3rd |
+
+> The system had never been tested before the competition. The full pipeline came online for the first time at 4 AM on race day. No training, no tuning, no domain-specific tooling. Zero MCP tools, zero RAG, zero predefined agent roles.
+
+## Further Reading
+
+- <a href="https://mp.weixin.qq.com/s/DlpEH7bVr0xi0VawPJs3XA" target="_blank" rel="noopener noreferrer">The Strongest AI Penetration Testing Agent: Postmortem of the Only Team to Achieve AK at the TCH Tencent Cloud Hackathon Intelligent Penetration Testing Challenge (2nd Edition)</a>
+- <a href="https://mp.weixin.qq.com/s/2rEqFLvkxvYWM3gW170C2w" target="_blank" rel="noopener noreferrer">The Pathless Path: Cairn AI from Penetration Testing to General Problem Solving</a>
+
+## Getting Started
+
+### Windows PowerShell
+
+The server and graph UI can run on Windows. Git is not required if you
+downloaded this repository as a ZIP from GitHub. Install `uv` using its
+official PowerShell installer:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-The response includes the project's `id`. Use it in subsequent board and entry
-requests. Run the regression tests with `python -m unittest discover -s tests`.
+Close and reopen PowerShell after installation. In the extracted repository's
+top-level folder (the folder containing `cairn` and
+`dispatch.local.example.yaml`), run:
 
-## License
+```powershell
+uv python install 3.12
+uv run --python 3.12 --project cairn cairn serve
+```
 
-This independent implementation is released under the MIT License. Cairn by
-Oritera is a separate project licensed under AGPL-3.0; this repository does not
-copy its source code.
+Open <http://127.0.0.1:8000/>. This runs the actual Cairn graph UI and API.
+To run autonomous agents too, configure `dispatch.yaml` from
+`dispatch.local.example.yaml` and start the dispatcher in a second terminal.
+That additionally requires a supported worker CLI installed and authenticated
+on your machine. The full dispatcher/runtime is documented and primarily
+supported on macOS and Linux.
+
+**Prerequisites**
+
+- macOS or Linux for the full dispatcher runtime; Windows for the server and web UI
+- Python ≥ 3.12
+- Docker (container execution only — not needed for local mode)
+
+
+### Pull required images
+
+Both setup methods require the worker container image:
+
+```bash
+docker pull --platform=linux/amd64 ghcr.io/oritera/cairn-worker-container:latest
+```
+
+Create your local dispatcher configuration and fill in your LLM endpoints and API keys:
+
+```bash
+cp dispatch.example.yaml dispatch.yaml
+```
+
+### Docker Compose (recommended)
+
+Pull the base image used to build Cairn:
+
+```bash
+docker pull ghcr.io/astral-sh/uv:python3.13-trixie
+```
+
+```bash
+docker compose up --build
+```
+
+This starts `cairn-server` on port `8000` and `cairn-dispatcher` once the server passes its health check. The dispatcher mounts `dispatch.yaml` from the project root and connects to Docker via the host socket. Data is persisted to `./datas/cairn/`.
+
+### Manual
+
+```bash
+# Start the server
+uv run --project cairn cairn serve
+
+# Run the dispatcher
+uv run --project cairn cairn dispatch --config dispatch.yaml
+
+# Run startup health checks only
+uv run --project cairn cairn dispatch --config dispatch.yaml --startup-healthcheck-only
+```
+
+### Local mode (no Docker)
+
+Instead of one container per project, workers can run directly on the dispatcher host, reusing the machine's already-configured `claude` / `codex` / `pi` CLIs — no Docker, and no API keys in the config.
+
+```bash
+cp dispatch.local.example.yaml dispatch.yaml
+
+# Start the server
+uv run --project cairn cairn serve
+
+# Run the dispatcher on the same host, where the CLIs are installed and logged in
+uv run --project cairn cairn dispatch --config dispatch.yaml
+```
+
+Local mode is selected by `runtime.execution: local` (see `dispatch.local.example.yaml`). On startup the dispatcher checks each configured worker CLI is installed and runnable, and reminds you they must already be logged in. Each project gets an isolated working directory under `local.workspace_root` (default: the dispatcher's current directory). Run the dispatcher directly on the host — not inside Docker — since the agents run with your user's permissions and no sandbox.
+
+### Tests
+
+Run the fast regression suite without Docker or live model endpoints:
+
+```bash
+uv run --project cairn --group dev pytest
+```
+
+## Disclaimer
+
+Cairn is a general-purpose problem-solving engine. Although it supports penetration testing, CTF solving, security assessment, and vulnerability research workflows, it is intended to be used only in environments where you have explicit authorization to operate.
+
+You are solely responsible for how you use this project. Do not use Cairn against systems, networks, applications, or data without clear prior permission from the owner or operator. Unauthorized security testing, exploitation, or data access may be illegal and may cause harm.
+
+The developers and contributors of this project do not endorse or accept responsibility for any misuse, abuse, damage, loss, or legal consequences arising from its use. By using this project, you agree to ensure that your activities comply with all applicable laws, regulations, contractual obligations, and professional or organizational policies in your jurisdiction.
+
+## Star History
+
+<a href="https://www.star-history.com/#oritera/Cairn&Date" target="_blank" rel="noopener noreferrer">
+  <img src="https://api.star-history.com/svg?repos=oritera/Cairn&type=Date" alt="Star History Chart" />
+</a>
+
+## ⚖️ License
+This project is licensed under **GNU AGPLv3** for personal and educational use.
+
+**Commercial Use**: If you wish to use this project in a commercial or proprietary environment without the AGPL-3.0 open-source obligations, **please contact me to obtain a commercial license.**
+
+**Contributions**: By submitting a Pull Request, you agree that your contributions may be used under both the AGPL-3.0 and the project's commercial license.

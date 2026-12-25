@@ -1,5 +1,8 @@
+.vscode/
+.DS_Store
 __pycache__/
-*.py[cod]
-*.db
-*.db-*
+.playwright-cli/
+datas/
+dispatch.yaml
+cairn/.venv/
 .venv/
