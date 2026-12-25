@@ -32,7 +32,8 @@ Cairn is a general-purpose problem-solving engine. <br/>It defines no roles, no 
 
 This repository now uses Cairn by Oritera itself, rather than an independent
 dashboard mock. The upstream project and its AGPL-3.0 license notices are
-preserved; see <https://github.com/oritera/Cairn>.
+preserved. The imported upstream revision is `8e7e0ea`; see
+<https://github.com/oritera/Cairn>.
 
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1a8R5BhEVi/" target="_blank" rel="noopener noreferrer">
