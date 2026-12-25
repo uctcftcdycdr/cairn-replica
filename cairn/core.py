@@ -120,6 +120,18 @@ class Blackboard:
             self._db.commit()
             return self._project(project_id)
 
+    def list_projects(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                """
+                SELECT projects.*,
+                    (SELECT COUNT(*) FROM entries WHERE entries.project_id = projects.id) AS entry_count
+                FROM projects
+                ORDER BY created_at DESC, id
+                """
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def get_board(self, project_id: str) -> dict[str, Any]:
         with self._lock:
             project = self._project(project_id)

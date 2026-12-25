@@ -22,9 +22,14 @@ The server listens on `127.0.0.1:8000` by default. Set `--host 0.0.0.0` only
 behind appropriate network controls; this prototype does not provide
 authentication.
 
+Open `http://127.0.0.1:8000/` for the responsive web workspace. Create projects,
+add Facts, Intents, and Hints, filter the board, and mark a project complete.
+
 ## API
 
 - `GET /health` — service status
+- `GET /` — web workspace
+- `GET /projects` — list projects and entry counts
 - `POST /projects` — create a project with `title`, `origin`, and `goal`
 - `GET /projects/{id}/board` — read its complete board
 - `POST /projects/{id}/facts` — add a confirmed finding (`content`, optional `source`)

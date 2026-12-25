@@ -32,6 +32,13 @@ class BlackboardTests(unittest.TestCase):
         project = self.board.complete_project(self.project["id"])
         self.assertEqual(project["status"], "completed")
 
+    def test_project_listing_includes_entry_count(self):
+        self.board.add_entry(self.project["id"], "fact", "A confirmed finding")
+        projects = self.board.list_projects()
+        self.assertEqual(len(projects), 1)
+        self.assertEqual(projects[0]["id"], self.project["id"])
+        self.assertEqual(projects[0]["entry_count"], 1)
+
     def test_rejects_invalid_project_and_entry(self):
         with self.assertRaises(ValidationError):
             self.board.create_project("", "start", "finish")

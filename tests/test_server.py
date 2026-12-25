@@ -79,6 +79,22 @@ class BlackboardApiTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertIn("error", body)
 
+    def test_site_assets_and_project_listing_are_served(self):
+        for path, expected in (
+            ("/", "Cairn — Problem space"),
+            ("/app.js", "async function api"),
+            ("/style.css", "--green: #315d4c"),
+        ):
+            with urlopen(self.base_url + path) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn("text/", response.headers["Content-Type"])
+                self.assertIn(expected, response.read().decode())
+
+        self.board.create_project("Example", "start", "finish")
+        status, result = self.request("/projects")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["projects"][0]["title"], "Example")
+
 
 if __name__ == "__main__":
     unittest.main()

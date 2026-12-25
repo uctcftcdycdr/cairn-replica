@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -12,6 +14,13 @@ from .core import Blackboard, NotFoundError, ValidationError
 
 MAX_BODY_BYTES = 1_048_576
 PROJECT_ROUTE = re.compile(r"^/projects/([^/]+)/(board|facts|intents|hints|complete)$")
+WEB_ROOT = Path(__file__).with_name("web")
+WEB_FILES = {
+    "/": "index.html",
+    "/app.js": "app.js",
+    "/style.css": "style.css",
+    "/favicon.svg": "favicon.svg",
+}
 
 
 class BlackboardHandler(BaseHTTPRequestHandler):
@@ -19,8 +28,14 @@ class BlackboardHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         route = urlsplit(self.path).path
+        if route in WEB_FILES:
+            self._send_file(WEB_FILES[route])
+            return
         if route == "/health":
             self._send(200, {"status": "ok"})
+            return
+        if route == "/projects":
+            self._send(200, {"projects": self.board.list_projects()})
             return
         match = PROJECT_ROUTE.fullmatch(route)
         if match and match.group(2) == "board":
@@ -90,8 +105,26 @@ class BlackboardHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
+        self._security_headers()
         self.end_headers()
         self.wfile.write(encoded)
+
+    def _send_file(self, filename: str) -> None:
+        content = (WEB_ROOT / filename).read_bytes()
+        self.send_response(200)
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        if content_type.startswith("text/") or content_type in {"application/javascript"}:
+            content_type += "; charset=utf-8"
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self._security_headers()
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 
     def _error(self, status: int, message: str) -> None:
         self._send(status, {"error": message})

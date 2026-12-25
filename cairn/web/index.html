@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7f4">
+    <meta name="description" content="A shared field notebook for exploring hard problems.">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Cairn — Problem space</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Cairn home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none">
+              <path d="M20 5 30 16H10L20 5Z" fill="currentColor"/>
+              <path d="m13 19 7-7 7 7H13Z" fill="currentColor" opacity=".7"/>
+              <path d="m8 30 7-8h10l7 8H8Z" fill="currentColor" opacity=".45"/>
+            </svg>
+          </span>
+          <span class="brand-name">cairn<span>.</span></span>
+        </a>
+
+        <div class="side-label">WORKSPACE</div>
+        <button class="side-link side-link-active" type="button">
+          <span class="side-icon" aria-hidden="true">◫</span>
+          <span>Problem space</span>
+        </button>
+
+        <div class="side-heading">
+          <span class="side-label">YOUR PROJECTS</span>
+          <button class="icon-button" id="new-project-side" type="button" aria-label="Create project">+</button>
+        </div>
+        <nav class="project-nav" id="project-nav" aria-label="Projects">
+          <p class="nav-empty">Your projects will appear here.</p>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="status-indicator"></div>
+          <div>
+            <strong>Local workspace</strong>
+            <span>Private by default</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumbs"><span>Workspace</span><span class="crumb-slash">/</span><strong>Problem space</strong></div>
+          <div class="topbar-note"><span class="status-indicator"></span> All changes saved</div>
+        </header>
+
+        <div class="page-content">
+          <section class="page-heading">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-line"></span> THE SHARED BOARD</p>
+              <h1>Make sense of<br><span>the unknown.</span></h1>
+              <p class="intro-copy">Start with what you know. Map what you don't.<br class="desktop-break"> Find your way forward, one fact at a time.</p>
+            </div>
+            <button class="button button-primary" id="new-project" type="button">
+              <span class="button-plus" aria-hidden="true">+</span> New project
+            </button>
+            <div class="heading-orbit" aria-hidden="true"><span></span><i></i><b></b></div>
+          </section>
+
+          <section class="stats-row" aria-label="Workspace summary">
+            <article class="stat-card">
+              <div class="stat-icon stat-icon-green" aria-hidden="true">◌</div>
+              <div><span class="stat-label">ACTIVE PROJECTS</span><strong id="active-count">0</strong></div>
+              <span class="stat-detail">in your workspace</span>
+            </article>
+            <article class="stat-card">
+              <div class="stat-icon stat-icon-blue" aria-hidden="true">⌁</div>
+              <div><span class="stat-label">BOARD ENTRIES</span><strong id="entry-count">0</strong></div>
+              <span class="stat-detail">facts, intents &amp; hints</span>
+            </article>
+            <article class="stat-card stat-card-note">
+              <div class="quote-mark" aria-hidden="true">“</div>
+              <p>Every path begins<br>with a first step.</p>
+              <span class="stat-detail">A note to self</span>
+            </article>
+          </section>
+
+          <section class="board-section">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">YOUR FIELD NOTES</p>
+                <h2><span id="section-title">Projects</span> <span id="section-count">0</span></h2>
+              </div>
+              <div class="section-caption">A place for questions worth exploring.</div>
+            </div>
+            <div id="project-view" aria-live="polite">
+              <div class="loading-state"><span class="loader"></span> Finding your bearings…</div>
+            </div>
+          </section>
+        </div>
+        <footer class="page-footer"><span>CAIRN</span><span>BUILD A PATH THROUGH THE UNKNOWN</span></footer>
+      </main>
+    </div>
+
+    <dialog class="dialog" id="project-dialog">
+      <form class="dialog-form" id="project-form">
+        <button class="dialog-close" type="button" data-close="project-dialog" aria-label="Close">×</button>
+        <p class="eyebrow"><span class="eyebrow-line"></span> START A NEW TRAIL</p>
+        <h2>Create a project</h2>
+        <p class="dialog-copy">Give your exploration a name, a starting point, and a direction.</p>
+        <label for="project-title">Project name</label>
+        <input id="project-title" name="title" maxlength="120" placeholder="e.g. Understand the system" required>
+        <label for="project-origin">Where are you starting?</label>
+        <textarea id="project-origin" name="origin" rows="3" maxlength="2000" placeholder="What do you know so far?" required></textarea>
+        <label for="project-goal">What are you trying to reach?</label>
+        <textarea id="project-goal" name="goal" rows="3" maxlength="2000" placeholder="Describe the outcome you're looking for." required></textarea>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close="project-dialog">Cancel</button>
+          <button class="button button-primary" type="submit">Create project <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="form-error" id="project-error" role="alert"></p>
+      </form>
+    </dialog>
+
+    <dialog class="dialog dialog-small" id="entry-dialog">
+      <form class="dialog-form" id="entry-form">
+        <button class="dialog-close" type="button" data-close="entry-dialog" aria-label="Close">×</button>
+        <p class="eyebrow"><span class="eyebrow-line"></span> ADD TO THE BOARD</p>
+        <h2 id="entry-dialog-title">Add an entry</h2>
+        <input type="hidden" id="entry-kind" name="kind">
+        <label for="entry-content" id="entry-content-label">What did you find?</label>
+        <textarea id="entry-content" name="content" rows="5" maxlength="5000" placeholder="Write a clear, useful note…" required></textarea>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close="entry-dialog">Cancel</button>
+          <button class="button button-primary" type="submit">Add to board <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="form-error" id="entry-error" role="alert"></p>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
