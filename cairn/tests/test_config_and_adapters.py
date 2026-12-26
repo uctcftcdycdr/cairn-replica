@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from cairn.dispatcher.config import DispatchConfig, WorkerConfig, validate_prompt_resources
 from cairn.dispatcher.workers.adapters.codex import CodexDriver
+from cairn.dispatcher.workers.adapters.kilo import KiloDriver
 from cairn.dispatcher.workers.adapters.pi import PiDriver
 
 from conftest import make_config
@@ -133,3 +134,57 @@ def test_codex_driver_execute_argv_passes_model_endpoint_and_prompt() -> None:
     assert "gpt-test" in argv
     assert 'model_providers.cairn.base_url="http://api/v1"' in argv
     assert argv[-2:] == ["--", "prompt"]
+
+
+def test_kilo_driver_builds_argv_with_prompt() -> None:
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-worker",
+            "type": "kilo",
+            "task_types": ["bootstrap", "reason", "explore"],
+            "max_running": 1,
+            "priority": 0,
+        }
+    )
+
+    driver = KiloDriver()
+    result = driver.build_execute(worker, "prompt", None)
+
+    assert result.argv[:2] == ["kilo", "--print"]
+    assert result.argv[-2:] == ["-p", "prompt"]
+    assert result.session is None
+    assert driver.local_binary() == "kilo"
+
+
+def test_kilo_driver_resumes_session_when_given() -> None:
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-worker",
+            "type": "kilo",
+            "task_types": ["explore"],
+            "max_running": 1,
+            "priority": 0,
+        }
+    )
+
+    driver = KiloDriver()
+    result = driver.build_execute(worker, "prompt", "session-123")
+
+    assert "--session" in result.argv
+    assert result.argv[result.argv.index("--session") + 1] == "session-123"
+
+
+def test_kilo_worker_requires_no_api_env() -> None:
+    # kilo runs the agent CLI as-is, so no model/base-url/env keys are required.
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-worker",
+            "type": "kilo",
+            "task_types": ["explore"],
+            "max_running": 1,
+            "priority": 0,
+            "env": {},
+        }
+    )
+
+    assert KiloDriver().describe_health(worker)
