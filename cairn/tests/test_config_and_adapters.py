@@ -150,13 +150,14 @@ def test_kilo_driver_builds_argv_with_prompt() -> None:
     driver = KiloDriver()
     result = driver.build_execute(worker, "prompt", None)
 
-    assert result.argv[:2] == ["kilo", "--print"]
-    assert result.argv[-2:] == ["-p", "prompt"]
+    assert result.argv[:3] == ["kilo", "run", "--format"]
+    assert result.argv[3] == "json"
+    assert result.argv[-1] == "prompt"
     assert result.session is None
     assert driver.local_binary() == "kilo"
 
 
-def test_kilo_driver_resumes_session_when_given() -> None:
+def test_kilo_driver_resumes_session_with_short_flag() -> None:
     worker = WorkerConfig.model_validate(
         {
             "name": "kilo-worker",
@@ -170,8 +171,8 @@ def test_kilo_driver_resumes_session_when_given() -> None:
     driver = KiloDriver()
     result = driver.build_execute(worker, "prompt", "session-123")
 
-    assert "--session" in result.argv
-    assert result.argv[result.argv.index("--session") + 1] == "session-123"
+    assert "-s" in result.argv
+    assert result.argv[result.argv.index("-s") + 1] == "session-123"
 
 
 def test_kilo_worker_requires_no_api_env() -> None:
@@ -188,3 +189,20 @@ def test_kilo_worker_requires_no_api_env() -> None:
     )
 
     assert KiloDriver().describe_health(worker)
+
+
+def test_kilo_extract_session_from_json_events() -> None:
+    stdout = (
+        '{"type":"step_start","sessionID":"ses_abc","part":{}}\n'
+        '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"hi"}}\n'
+    )
+    assert KiloDriver().extract_session(None, stdout, "") == "ses_abc"
+
+
+def test_kilo_extract_response_text_from_json_events() -> None:
+    stdout = (
+        '{"type":"step_start","sessionID":"ses_abc","part":{}}\n'
+        '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"4"}}\n'
+        '{"type":"step_finish","sessionID":"ses_abc","part":{"type":"step-finish","reason":"stop"}}\n'
+    )
+    assert KiloDriver().extract_response_text(stdout, "") == "4"
