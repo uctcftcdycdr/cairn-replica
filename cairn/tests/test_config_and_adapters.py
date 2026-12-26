@@ -191,6 +191,44 @@ def test_kilo_worker_requires_no_api_env() -> None:
     assert KiloDriver().describe_health(worker)
 
 
+def test_kilo_driver_passes_model_and_variant_from_env() -> None:
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-worker",
+            "type": "kilo",
+            "task_types": ["explore"],
+            "max_running": 1,
+            "priority": 0,
+            "env": {"KILO_MODEL": "kilo/sonnet", "KILO_VARIANT": "high"},
+        }
+    )
+
+    argv = KiloDriver().build_execute(worker, "prompt", None).argv
+
+    assert "-m" in argv
+    assert argv[argv.index("-m") + 1] == "kilo/sonnet"
+    assert "--variant" in argv
+    assert argv[argv.index("--variant") + 1] == "high"
+
+
+def test_kilo_driver_omits_model_flags_when_unset() -> None:
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-worker",
+            "type": "kilo",
+            "task_types": ["explore"],
+            "max_running": 1,
+            "priority": 0,
+            "env": {},
+        }
+    )
+
+    argv = KiloDriver().build_execute(worker, "prompt", None).argv
+
+    assert "-m" not in argv
+    assert "--variant" not in argv
+
+
 def test_kilo_extract_session_from_json_events() -> None:
     stdout = (
         '{"type":"step_start","sessionID":"ses_abc","part":{}}\n'

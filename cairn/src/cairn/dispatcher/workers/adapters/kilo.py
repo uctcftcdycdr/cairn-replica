@@ -40,10 +40,17 @@ class KiloDriver(WorkerDriver):
         )
 
     def describe_health(self, worker: WorkerConfig) -> str:
-        return "kilo --version (agent CLI availability)"
+        model = worker.env.get("KILO_MODEL")
+        return f"kilo --version (model={model or 'default'})"
 
     def _argv(self, worker: WorkerConfig, prompt: str, session: str | None) -> list[str]:
         argv = ["kilo", "run", "--format", "json"]
+        model = worker.env.get("KILO_MODEL")
+        if model:
+            argv.extend(["-m", model])
+        variant = worker.env.get("KILO_VARIANT")
+        if variant:
+            argv.extend(["--variant", variant])
         if session:
             argv.extend(["-s", session])
         argv.append(prompt)
