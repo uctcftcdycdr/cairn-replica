@@ -245,6 +245,41 @@ def _looks_like_result(obj: dict | None) -> bool:
     return any(k in obj for k in ("description", "intents", "fact", "complete", "intent"))
 
 
+COMPACT_BUDGET_CHARS = max(2048, (MAX_CTX - NUM_PREDICT - 256) * 4)
+
+
+def _compact_messages(messages: list[dict], max_chars: int) -> list[dict]:
+    """Keep the system prompt + original task and the most recent turns; drop oldest
+    tool-turn pairs (assistant tool_calls + its tool results) when over budget. This
+    stops the agentic loop from exceeding the model context on large/complex intents
+    (which otherwise makes Ollama truncate/HTTP 500). Small intents are a no-op."""
+    if len(messages) <= 2:
+        return messages
+    system, user = messages[0], messages[1]
+
+    def total(ms: list[dict]) -> int:
+        return sum(len(m.get("content") or "") for m in ms)
+
+    if total([system, user] + messages[2:]) <= max_chars:
+        return messages
+    keep = list(messages[2:])
+    while total([system, user] + keep) > max_chars and len(keep) > 2:
+        removed = False
+        for i, m in enumerate(keep):
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                j = i + 1
+                while j < len(keep) and keep[j].get("role") == "tool":
+                    j += 1
+                keep = keep[:i] + keep[j:]  # drop the tool-call pair
+                removed = True
+                break
+        if not removed:
+            keep = keep[1:]  # last resort: drop oldest non-task message
+        if len(keep) <= 2:
+            break
+    return [system, user] + keep
+
+
 def main() -> int:
     if len(sys.argv) < 4:
         _log("usage: ollama_worker.py <model> <host> <prompt>")
@@ -264,6 +299,7 @@ def main() -> int:
 
     while tries < MAX_ROUNDS + 8:
         tries += 1
+        messages = _compact_messages(messages, COMPACT_BUDGET_CHARS)
         try:
             data = chat(messages, tools=tools, num_ctx=MAX_CTX)
         except Exception as exc:  # noqa: BLE001
@@ -314,6 +350,7 @@ def main() -> int:
         tools = None  # force plain text from here on
 
     # Exhausted: one last forced answer, then a parseable fallback.
+    messages = _compact_messages(messages, COMPACT_BUDGET_CHARS)
     try:
         data = chat(messages, tools=None, num_ctx=MAX_CTX)
         content = data["choices"][0]["message"].get("content") or ""

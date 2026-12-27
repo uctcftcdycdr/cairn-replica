@@ -382,6 +382,29 @@ def test_give_up_reason_dedupes_until_graph_changes() -> None:
     assert loop._give_up_reason_due(project, gave_up) is True, "new facts should re-run reason"
 
 
+def test_ollama_compact_noop_when_small_and_preserves_task_when_big() -> None:
+    from cairn.dispatcher.workers.adapters.ollama_worker import (
+        COMPACT_BUDGET_CHARS,
+        _compact_messages,
+    )
+
+    small = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "u"},
+        {"role": "assistant", "content": "a"},
+    ]
+    assert _compact_messages(small, COMPACT_BUDGET_CHARS) == small, "small convo must be a no-op"
+
+    pair = [{"role": "assistant", "content": "", "tool_calls": [{}]}, {"role": "tool", "content": "x" * 5000}]
+    big = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}] + pair * 6 + [
+        {"role": "assistant", "content": "last"}
+    ]
+    out = _compact_messages(big, COMPACT_BUDGET_CHARS)
+    assert out[0]["content"] == "s" and out[1]["content"] == "u", "task must be preserved"
+    assert out[-1]["content"] == "last", "most recent turn must be preserved"
+    assert sum(len(m.get("content") or "") for m in out) <= COMPACT_BUDGET_CHARS, "must fit budget"
+
+
 def test_disabled_worker_healthcheck_skips_automatic_startup_but_force_runs_diagnostic() -> None:
     loop = _loop()
     config = make_config()
