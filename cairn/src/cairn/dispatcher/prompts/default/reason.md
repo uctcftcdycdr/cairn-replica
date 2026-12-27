@@ -38,6 +38,7 @@ If Goal has not been satisfied and no new intent should currently be proposed, r
 - Prefer NARROW, specific intents that resolve to ONE concrete fact within a few targeted lookups. Avoid open-ended directions (e.g. "investigate all known vulnerabilities / potential issues", "research the whole system") — name the specific target, surface, version, or question you want resolved, so the intent is bounded and fast to explore.
 - An Intent may originate from multiple facts.
 - Different intents should cover different exploration dimensions and avoid duplication or heavy overlap.
+- Do not propose an intent that overlaps a `Covered Intent` below; if every direction you can think of is already covered, return empty data instead of repeating one.
 
 ## Context
 ### Graph
@@ -53,4 +54,9 @@ If Goal has not been satisfied and no new intent should currently be proposed, r
 ### Open Intents
 ```
 {open_intents}
+```
+
+### Covered Intents (already explored or in flight — do not repeat these directions)
+```
+{covered_intents}
 ```
