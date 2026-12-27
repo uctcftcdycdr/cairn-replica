@@ -27,6 +27,9 @@ from cairn.server.models import Intent, ProjectDetail, ProjectSummary
 LOG = logging.getLogger(__name__)
 UNHEALTHY_RETRY_AFTER_SECONDS = 5
 REJECTED_RETRY_AFTER_SECONDS = 5
+# Park an intent after this many consecutive non-success explore attempts (across any
+# worker via failover) so one stuck intent can't loop forever and block the project.
+EXPLORE_GIVE_UP_AFTER = 3
 BOOTSTRAP_INTENT_DESCRIPTION = "bootstrap"
 BOOTSTRAP_INTENT_CREATOR = "dispatcher.bootstrap"
 
@@ -58,6 +61,9 @@ class DispatcherLoop:
         self.runtime_project_ids: set[str] = set()
         self.worker_unhealthy_until: dict[str, float] = {}
         self.worker_rejected_until: dict[tuple[str, str, str], float] = {}
+        self.intent_fail_counts: dict[tuple[str, str], int] = {}
+        self.gave_up_intents: set[tuple[str, str]] = set()
+        self.give_up_reason_signature: tuple | None = None
         self._log_state: dict[str, tuple[int, str, tuple[object, ...]]] = {}
         self._cleanup_pending: set[str] = set()
         self._inactive_cleanup_done: dict[str, str] = {}
@@ -303,6 +309,7 @@ class DispatcherLoop:
             and intent.worker is None
             and intent.id not in running_intent_ids
             and not self._is_bootstrap_intent(intent)
+            and (summary.id, intent.id) not in getattr(self, "gave_up_intents", set())
         ]
         if running_intent_ids and not unclaimed_intents:
             self._log_changed(
@@ -325,6 +332,27 @@ class DispatcherLoop:
                 project.project.reason.worker,
             )
             return False
+        open_gave_up = [
+            i for i in project.intents if i.to is None and (summary.id, i.id) in self.gave_up_intents
+        ]
+        if open_gave_up and project.project.reason is None:
+            # Only re-run reason when the given-up set or the project graph changed,
+            # otherwise a permanently parked intent would re-trigger reason every cycle.
+            if self._give_up_reason_due(project, open_gave_up):
+                export_yaml = self.client.export_project(summary.id)
+                LOG.info(
+                    "gave-up intents open project=%s intents=%s; running reason to propose new intents",
+                    summary.id,
+                    [i.id for i in open_gave_up],
+                )
+                return self._dispatch_reason(project, export_yaml, "no_actionable_intents")
+            self._log_changed(
+                f"{skip_scope}:give_up_reason_dedup",
+                logging.DEBUG,
+                "skip reason project=%s because give-up reason already dispatched for intents=%s",
+                summary.id,
+                [i.id for i in open_gave_up],
+            )
         self._log_changed(
             f"{skip_scope}:graph_unchanged",
             logging.DEBUG,
@@ -336,6 +364,21 @@ class DispatcherLoop:
             len(project.intents),
         )
         return False
+
+    def _give_up_reason_due(
+        self, project: ProjectDetail, open_gave_up: list[Intent]
+    ) -> bool:
+        """True when the give-up reason should run, i.e. the given-up set or the
+        project graph (facts/intents) changed since the last give-up reason."""
+        signature = (
+            len(project.facts),
+            len(project.intents),
+            tuple(sorted(i.id for i in open_gave_up)),
+        )
+        if signature == getattr(self, "give_up_reason_signature", None):
+            return False
+        self.give_up_reason_signature = signature
+        return True
 
     def _dispatch_initial_project(self, project: ProjectDetail) -> bool:
         intent = self._get_bootstrap_intent(project)
@@ -762,6 +805,26 @@ class DispatcherLoop:
                     )
                 else:
                     self.worker_rejected_until.pop(rejection_key, None)
+                if (
+                    task.task_type == "explore"
+                    and task.intent_id is not None
+                    and outcome not in ("success", "cancelled")
+                ):
+                    gave_up = getattr(self, "gave_up_intents", None)
+                    counts = getattr(self, "intent_fail_counts", None)
+                    if gave_up is not None and counts is not None:
+                        key = (task.project_id, task.intent_id)
+                        if key not in gave_up:
+                            count = counts.get(key, 0) + 1
+                            counts[key] = count
+                            if count >= EXPLORE_GIVE_UP_AFTER:
+                                gave_up.add(key)
+                                LOG.warning(
+                                    "gave up on intent project=%s intent=%s after %d consecutive explore failures; parking it and triggering reason",
+                                    task.project_id,
+                                    task.intent_id,
+                                    count,
+                                )
                 if outcome == "success" and task.task_type == "reason":
                     assert task.fact_count is not None
                     assert task.hint_count is not None

@@ -106,6 +106,13 @@ def run_worker_process(
             lease.attach_process(None)
         if cancellation is not None:
             cancellation.attach_process(None)
+        # Defensive reaping: ensure the worker process is gone even if a caller path
+        # bypassed the built-in timeout kill (local_process.communicate already kills the
+        # process group on timeout; this is a no-op when it already exited).
+        try:
+            process.kill()  # idempotent no-op if already exited
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def project_allows_conclude_fallback(client: CairnClient, project_id: str, *, worker_name: str, intent_id: str) -> bool:

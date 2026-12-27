@@ -4,7 +4,7 @@ from concurrent.futures import Future
 
 from cairn.dispatcher.models import ReasonCheckpoint, RunningTask
 from cairn.dispatcher.runtime.cancellation import TaskCancellation
-from cairn.dispatcher.scheduler.loop import DispatcherLoop
+from cairn.dispatcher.scheduler.loop import EXPLORE_GIVE_UP_AFTER, DispatcherLoop
 from cairn.dispatcher.scheduler.worker_select import choose_worker
 from cairn.server.models import Fact, ProjectSummary
 
@@ -20,6 +20,10 @@ def _loop() -> DispatcherLoop:
     loop._inactive_cleanup_done = {}
     loop.worker_unhealthy_until = {}
     loop.worker_rejected_until = {}
+    loop.intent_fail_counts = {}
+    loop.gave_up_intents = set()
+    loop.futures = {}
+    loop.give_up_reason_signature = None
     loop._log_state = {}
     loop.project_cursor = 0
     return loop
@@ -330,6 +334,52 @@ def test_picker_prefers_ollama_and_falls_back_to_kilo(monkeypatch) -> None:
     loop.worker_unhealthy_until = {}
     loop.futures = {Future(): RunningTask("proj", "reason", "ollama-agent", TaskCancellation())}
     assert loop._select_worker("proj", "reason").worker.name == "kilo-agent"
+
+
+def test_explore_gives_up_after_repeated_failures() -> None:
+    loop = _loop()
+
+    def reap_explore_failure(outcome: str) -> None:
+        f: Future[str] = Future()
+        f.set_result(outcome)
+        loop.futures[f] = RunningTask(
+            "proj", "explore", "ollama-agent", TaskCancellation(), intent_id="i011"
+        )
+        loop._reap_futures()
+
+    for _ in range(EXPLORE_GIVE_UP_AFTER - 1):
+        reap_explore_failure("failed")
+    assert ("proj", "i011") not in loop.gave_up_intents, "should not give up before the threshold"
+
+    reap_explore_failure("command_failed")
+    assert ("proj", "i011") in loop.gave_up_intents, "should give up after repeated failures"
+
+    # a success must not give up, and a given-up intent stays parked
+    ok: Future[str] = Future()
+    ok.set_result("success")
+    loop.futures[ok] = RunningTask("proj", "explore", "ollama-agent", TaskCancellation(), intent_id="i011")
+    loop._reap_futures()
+    assert ("proj", "i011") in loop.gave_up_intents
+
+
+def test_give_up_reason_dedupes_until_graph_changes() -> None:
+    loop = _loop()
+    from types import SimpleNamespace
+
+    project = SimpleNamespace(facts=[1], intents=[SimpleNamespace(id="i011")])
+    gave_up = [SimpleNamespace(id="i011")]
+
+    assert loop._give_up_reason_due(project, gave_up) is True, "first give-up should run reason"
+    assert loop._give_up_reason_due(project, gave_up) is False, "same set/graph must not re-run reason"
+
+    # a new intent being given up changes the signature -> reason again
+    project.intents.append(SimpleNamespace(id="i012"))
+    gave_up.append(SimpleNamespace(id="i012"))
+    assert loop._give_up_reason_due(project, gave_up) is True, "new given-up intent should re-run reason"
+
+    # facts changing also counts as a graph change
+    project.facts.append(2)
+    assert loop._give_up_reason_due(project, gave_up) is True, "new facts should re-run reason"
 
 
 def test_disabled_worker_healthcheck_skips_automatic_startup_but_force_runs_diagnostic() -> None:
