@@ -22,9 +22,11 @@ class KiloDriver(WorkerDriver):
         return "kilo"
 
     def check_health(self, worker: WorkerConfig, *, timeout: float) -> HealthResult:
-        # No LLM endpoint to ping: verify the CLI is installed and responds.
+        # Verify the CLI is installed and responds, and (for ollama/ models) that the
+        # model backend is reachable so the picker can fail over when the backend is down.
         import shutil
         import subprocess
+        import urllib.request
 
         if shutil.which("kilo") is None:
             return HealthResult(ok=False, status=None, detail="kilo not found on PATH")
@@ -32,12 +34,25 @@ class KiloDriver(WorkerDriver):
             proc = subprocess.run(["kilo", "--version"], capture_output=True, text=True, timeout=timeout)
         except subprocess.SubprocessError as exc:
             return HealthResult(ok=False, status=None, detail=str(exc)[:200])
-        ok = proc.returncode == 0
-        return HealthResult(
-            ok=ok,
-            status=0 if ok else proc.returncode,
-            detail="" if ok else (proc.stderr or proc.stdout)[:200],
-        )
+        if proc.returncode != 0:
+            return HealthResult(ok=False, status=proc.returncode, detail=(proc.stderr or proc.stdout)[:200])
+
+        model = worker.env.get("KILO_MODEL") or ""
+        if model.startswith("ollama/"):
+            short = model.split("/", 1)[1]
+            host = worker.env.get("OLLAMA_HOST") or "http://127.0.0.1:11434"
+            if not host.startswith(("http://", "https://")):
+                host = "http://" + host
+            try:
+                with urllib.request.urlopen(host.rstrip("/") + "/v1/models", timeout=timeout) as resp:
+                    import json as _json
+
+                    names = [m.get("id", "") for m in _json.load(resp).get("data", [])]
+                if not any(n == short or n.startswith(short) for n in names):
+                    return HealthResult(ok=False, status=200, detail=f"ollama model {short!r} not found")
+            except Exception as exc:  # noqa: BLE001
+                return HealthResult(ok=False, status=None, detail=f"ollama backend unreachable: {exc}"[:200])
+        return HealthResult(ok=True, status=0, detail=f"kilo ok (model={model or 'default'})")
 
     def describe_health(self, worker: WorkerConfig) -> str:
         model = worker.env.get("KILO_MODEL")
@@ -53,6 +68,16 @@ class KiloDriver(WorkerDriver):
             argv.extend(["--variant", variant])
         if session:
             argv.extend(["-s", session])
+        if worker.env.get("KILO_CONSTRAIN") == "1":
+            # Option 4: weak local models drift into tool loops. Forbid tool calls and
+            # force a single final JSON object so the task always terminates with a result.
+            prompt = prompt + (
+                "\n\n# CRITICAL OUTPUT CONSTRAINT\n"
+                "Do not call any tools or functions. Do not read, write, or execute anything. "
+                "Do not create todo lists or save files. Your ENTIRE response must be exactly one "
+                "raw JSON object matching the schema above, with no prose before or after it. "
+                "Stop as soon as you have that JSON object."
+            )
         argv.append(prompt)
         return argv
 

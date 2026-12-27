@@ -229,6 +229,69 @@ def test_kilo_driver_omits_model_flags_when_unset() -> None:
     assert "--variant" not in argv
 
 
+def test_kilo_check_health_ollama_backend_unreachable_is_unhealthy(monkeypatch) -> None:
+    import shutil
+    import subprocess
+    import urllib.request
+
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-agent",
+            "type": "kilo",
+            "task_types": ["reason"],
+            "max_running": 1,
+            "priority": 1,
+            "env": {"KILO_MODEL": "ollama/qwen2.5:7b", "OLLAMA_HOST": "127.0.0.1:11434"},
+        }
+    )
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/kilo")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(args=a, returncode=0))
+
+    def boom(*a, **k):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    result = KiloDriver().check_health(worker, timeout=2)
+    assert result.ok is False
+    assert "ollama backend unreachable" in result.detail
+
+
+def test_kilo_check_health_ollama_backend_healthy_when_model_present(monkeypatch) -> None:
+    import json as _json
+    import shutil
+    import subprocess
+    import urllib.request
+
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "kilo-agent",
+            "type": "kilo",
+            "task_types": ["reason"],
+            "max_running": 1,
+            "priority": 1,
+            "env": {"KILO_MODEL": "ollama/qwen2.5:7b", "OLLAMA_HOST": "127.0.0.1:11434"},
+        }
+    )
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/kilo")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(args=a, returncode=0))
+
+    class FakeResp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return _json.dumps({"data": [{"id": "qwen2.5:7b"}]}).encode()
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: FakeResp())
+    result = KiloDriver().check_health(worker, timeout=2)
+    assert result.ok is True
+
+
 def test_kilo_extract_session_from_json_events() -> None:
     stdout = (
         '{"type":"step_start","sessionID":"ses_abc","part":{}}\n'

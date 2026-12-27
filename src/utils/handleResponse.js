@@ -1,0 +1,1 @@
+const handleResponse = (response) => {\n  return response.data.map((item) => {\n    const { name, age } = item;\n    return { name, age, email: `${name}@example.com`, id: item.id };\n  }).filter((item) => item.age >= 18);\n};

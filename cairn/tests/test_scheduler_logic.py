@@ -297,6 +297,41 @@ def test_select_worker_reports_busy_unhealthy_rejected_and_unsupported_workers(m
     assert selection.blocked_task_type == ["unsupported"]
 
 
+def _two_worker_config() -> "DispatchConfig":
+    base = make_config()
+    ollama = base.workers[0].model_copy(
+        update={"name": "ollama-agent", "type": "ollama", "priority": 0, "task_types": ["reason"]}
+    )
+    kilo = base.workers[0].model_copy(
+        update={"name": "kilo-agent", "type": "kilo", "priority": 1, "task_types": ["reason"]}
+    )
+    return base.model_copy(update={"workers": [ollama, kilo]})
+
+
+def test_picker_prefers_ollama_and_falls_back_to_kilo(monkeypatch) -> None:
+    loop = _loop()
+    loop.config = _two_worker_config()
+    loop.futures = {}
+    monkeypatch.setattr("cairn.dispatcher.scheduler.loop.time.time", lambda: 100.0)
+
+    # Both eligible -> lower priority number (ollama) wins.
+    assert loop._select_worker("proj", "reason").worker.name == "ollama-agent"
+
+    # ollama rejected (bad result) -> fail over to kilo.
+    loop.worker_rejected_until = {("proj", "reason", "ollama-agent"): 200.0}
+    assert loop._select_worker("proj", "reason").worker.name == "kilo-agent"
+
+    # ollama unhealthy -> fail over to kilo.
+    loop.worker_rejected_until = {}
+    loop.worker_unhealthy_until = {"ollama-agent": 200.0}
+    assert loop._select_worker("proj", "reason").worker.name == "kilo-agent"
+
+    # ollama busy (at max_running) -> kilo.
+    loop.worker_unhealthy_until = {}
+    loop.futures = {Future(): RunningTask("proj", "reason", "ollama-agent", TaskCancellation())}
+    assert loop._select_worker("proj", "reason").worker.name == "kilo-agent"
+
+
 def test_disabled_worker_healthcheck_skips_automatic_startup_but_force_runs_diagnostic() -> None:
     loop = _loop()
     config = make_config()
