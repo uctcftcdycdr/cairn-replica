@@ -1,0 +1,6 @@
+
+# Coding Session Todo List
+
+- [ ] Add a dark mode toggle and run the tests
+- [ ] Rename getCwd -> getCurrentWorkingDirectory across the repo
+- [ ] Implement registration, catalog, cart, checkout
