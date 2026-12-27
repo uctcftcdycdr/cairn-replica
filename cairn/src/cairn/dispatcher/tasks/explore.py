@@ -27,6 +27,50 @@ from cairn.server.models import Intent, ProjectDetail
 LOG = logging.getLogger(__name__)
 
 
+def _reexplore_once(
+    config, client, container_manager, container_name, worker, driver, project, intent,
+    export_yaml, lease, cancellation,
+) -> dict:
+    """Re-run the explore execute fresh (new session) and return a structured outcome.
+    Used when an explore rejects fast with no session, to re-explore then conclude."""
+    prompt = render_prompt(
+        load_prompt(config.runtime.prompt_group, "explore.md"),
+        {
+            "graph_yaml": write_graph_snapshot_reference(
+                container_manager, container_name, export_yaml.strip(), phase="explore_execute",
+            ),
+            "intent_id": intent.id,
+            "intent_description": intent.description,
+        },
+    )
+    session = driver.prepare_session()
+    execute = driver.build_execute(worker, prompt, session)
+    session = execute.session
+    execute_started = time.perf_counter()
+    first = _run_process(
+        container_manager, container_name, worker, execute.argv,
+        phase="explore_execute", timeout=config.tasks.explore.timeout,
+        lease=lease, cancellation=cancellation,
+    )
+    execute_ms = int((time.perf_counter() - execute_started) * 1000)
+    session = driver.extract_session(session, first.stdout, first.stderr)
+    cancelled = cancel_reason(first, cancellation)
+    out = {
+        "first": first, "execute_ms": execute_ms, "session": session,
+        "cancelled": cancelled, "lease_failed": lease.failure is not None,
+        "timed_out": did_timeout(first), "returncode": first.returncode,
+        "stdout": first.stdout, "stderr": first.stderr, "kind": None, "description": None,
+    }
+    if cancelled is None and lease.failure is None and not did_timeout(first) and first.returncode == 0:
+        try:
+            model_output = driver.extract_response_text(first.stdout, first.stderr)
+            payload = parse_json_output(model_output)
+            out["kind"], out["description"] = validate_explore_payload(payload)
+        except Exception:
+            out["kind"] = "parse_error"
+    return out
+
+
 def run_explore_task(
     config: DispatchConfig,
     client: CairnClient,
@@ -180,9 +224,45 @@ def run_explore_task(
                     int((time.perf_counter() - task_started) * 1000),
                     preview(first.stdout),
                 )
-                # Rejection tolerance: a slow/broad explore can emit a "rejected" verdict
-                # before a fact is ready. Attempt the conclude fallback instead of treating
-                # it as a final failure, so we still try to extract/conclude a fact.
+                # Rejection tolerance: a slow/broad explore can emit a "rejected" verdict before a
+                # fact is ready. If we have a session, try the conclude fallback; if NOT
+                # (fast reject produced no session), re-run the explore fresh and conclude
+                # from that, so fast rejects still produce a fact instead of just failing/retrying.
+                if not session:
+                    r = _reexplore_once(
+                        config, client, container_manager, container_name, worker, driver,
+                        project, intent, export_yaml, lease, cancellation,
+                    )
+                    if r["cancelled"] is not None:
+                        LOG.info("re-explore cancelled project=%s intent=%s reason=%s", project.project.id, intent.id, r["cancelled"])
+                        best_effort_release(client, project.project.id, intent.id, worker.name)
+                        return "cancelled"
+                    if r["lease_failed"]:
+                        LOG.warning("re-explore heartbeat lost project=%s intent=%s", project.project.id, intent.id)
+                        best_effort_release(client, project.project.id, intent.id, worker.name)
+                        return "failed"
+                    if r["timed_out"]:
+                        LOG.warning("re-explore timed out project=%s intent=%s", project.project.id, intent.id)
+                        return _try_conclude_fallback(config, client, container_manager, container_name, worker, driver, project.project.id, intent, export_yaml, r["session"], lease, cancellation)
+                    if r["returncode"] != 0:
+                        LOG.warning("re-explore command failed project=%s intent=%s code=%s", project.project.id, intent.id, r["returncode"])
+                        best_effort_release(client, project.project.id, intent.id, worker.name)
+                        return "failed"
+                    if r["kind"] == "parse_error":
+                        LOG.warning("re-explore parse failed project=%s intent=%s", project.project.id, intent.id)
+                        return _try_conclude_fallback(config, client, container_manager, container_name, worker, driver, project.project.id, intent, export_yaml, r["session"], lease, cancellation)
+                    if r["kind"] == "rejected":
+                        LOG.warning("re-explore also rejected project=%s intent=%s", project.project.id, intent.id)
+                        if r["session"]:
+                            return _try_conclude_fallback(config, client, container_manager, container_name, worker, driver, project.project.id, intent, export_yaml, r["session"], lease, cancellation)
+                        best_effort_release(client, project.project.id, intent.id, worker.name)
+                        return "failed"
+                    # fresh explore produced a valid non-rejected result -> conclude it
+                    return write_conclude_result(
+                        client, project.project.id, intent.id, worker.name, r["description"],
+                        source="explore_execute", phase_ms=r["execute_ms"],
+                        total_ms=int((time.perf_counter() - task_started) * 1000),
+                    )
                 return _try_conclude_fallback(
                     config,
                     client,
