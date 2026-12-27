@@ -35,6 +35,7 @@ If Goal has not been satisfied and no new intent should currently be proposed, r
 - If there are many `Open Intents` and the new situation does not reveal a more valuable exploration direction than the existing ones, you may choose not to propose any new intent (return empty data).
 - When proposing new intents, propose at most {max_intents} high-value and non-overlapping exploration directions. Each intent should be an independent, parallelizable exploration path.
 - Each Intent should be a high-value exploration direction. It does not need to be overly detailed. Focus on the core insight and a clear direction. Do not be too broad, do not output redundant details that do not help advance Goal, and do not be overly specific. The main requirement is that each intent is an independent, clearly defined, high-value direction.
+- Prefer NARROW, specific intents that resolve to ONE concrete fact within a few targeted lookups. Avoid open-ended directions (e.g. "investigate all known vulnerabilities / potential issues", "research the whole system") — name the specific target, surface, version, or question you want resolved, so the intent is bounded and fast to explore.
 - An Intent may originate from multiple facts.
 - Different intents should cover different exploration dimensions and avoid duplication or heavy overlap.
 

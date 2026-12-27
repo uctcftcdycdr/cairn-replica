@@ -29,7 +29,7 @@ UNHEALTHY_RETRY_AFTER_SECONDS = 5
 REJECTED_RETRY_AFTER_SECONDS = 5
 # Park an intent after this many consecutive non-success explore attempts (across any
 # worker via failover) so one stuck intent can't loop forever and block the project.
-EXPLORE_GIVE_UP_AFTER = 3
+EXPLORE_GIVE_UP_AFTER = 5
 BOOTSTRAP_INTENT_DESCRIPTION = "bootstrap"
 BOOTSTRAP_INTENT_CREATOR = "dispatcher.bootstrap"
 

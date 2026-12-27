@@ -180,8 +180,23 @@ def run_explore_task(
                     int((time.perf_counter() - task_started) * 1000),
                     preview(first.stdout),
                 )
-                best_effort_release(client, project.project.id, intent.id, worker.name)
-                return "rejected"
+                # Rejection tolerance: a slow/broad explore can emit a "rejected" verdict
+                # before a fact is ready. Attempt the conclude fallback instead of treating
+                # it as a final failure, so we still try to extract/conclude a fact.
+                return _try_conclude_fallback(
+                    config,
+                    client,
+                    container_manager,
+                    container_name,
+                    worker,
+                    driver,
+                    project.project.id,
+                    intent,
+                    export_yaml,
+                    session,
+                    lease,
+                    cancellation,
+                )
             return write_conclude_result(
                 client,
                 project.project.id,

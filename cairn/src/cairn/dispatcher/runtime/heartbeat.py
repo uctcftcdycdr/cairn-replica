@@ -11,7 +11,7 @@ from cairn.dispatcher.runtime.process import ExecProcess
 
 
 LOG = logging.getLogger(__name__)
-HEARTBEAT_FAILURE_GRACE_MULTIPLIER = 2
+HEARTBEAT_FAILURE_GRACE_MULTIPLIER = 12
 
 
 @dataclass(slots=True)
